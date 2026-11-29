@@ -23,3 +23,22 @@ jobs:
     with:
       julia-version: "${{ matrix.version }}"
     secrets: "inherit"
+  qa-minimum:
+    name: QA with SciMLTesting 2.4.0
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: julia-actions/setup-julia@v3
+        with:
+          version: '1.10'
+      - name: Test QA at the SciMLTesting dependency floor
+        env:
+          JULIA_PKG_PRECOMPILE_AUTO: '0'
+        run: |
+          julia --startup-file=no --project=test/qa -e '
+            using Pkg
+            Pkg.develop(path = pwd())
+            Pkg.add(PackageSpec(name = "SciMLTesting", version = v"2.4.0"))
+            Pkg.status()
+            include("test/qa/qa.jl")
+          '

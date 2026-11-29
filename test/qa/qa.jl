@@ -17,7 +17,8 @@ const FORWARDDIFF_NONPUBLIC = (:Dual, :Partials, :value, :partials)
 
 run_qa(
     PureKLU;
-    jet_kwargs = (; mode = :basic),
+    jet = true,
+    jet_kwargs = (; mode = :basic, target_modules = (PureKLU,)),
     ei_kwargs = (;
         all_explicit_imports_are_public = (; ignore = FORWARDDIFF_NONPUBLIC),
         all_qualified_accesses_are_public = (; ignore = FORWARDDIFF_NONPUBLIC),
