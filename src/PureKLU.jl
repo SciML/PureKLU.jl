@@ -183,6 +183,7 @@ mutable struct KLUFactorization{Tv, Ti <: Integer, Tr <: Real} <: AbstractKLUFac
             n::Integer, colptr::Vector{Ti}, rowval::Vector{Ti},
             nzval::Vector{Tv}
         ) where {Ti <: Integer, Tv}
+        _check_lengths(n, colptr, rowval, nzval)
         Tr = _real_eltype(Tv)
         common = KLUCommon{Ti}()
         sym = KLUSymbolic{Ti}()
@@ -192,6 +193,26 @@ mutable struct KLUFactorization{Tv, Ti <: Integer, Tr <: Real} <: AbstractKLUFac
         )
     end
 end
+
+# The analysis and the numeric phases read `rowval` and `nzval` up to
+# `colptr[n + 1]` without bounds checks, so check the lengths before that.
+# `n == 0` is left to the analysis, which reports it as `KLU_INVALID`.
+function _check_lengths(n, colptr, rowval, nzval)
+    if n < 0 || length(colptr) != n + 1 ||
+            colptr[end] > min(length(rowval), length(nzval))
+        throw(
+            ArgumentError(
+                "colptr must have length n + 1, and rowval and nzval at least " *
+                    "colptr[end] entries."
+            )
+        )
+    end
+    return nothing
+end
+
+# `K` shares its vectors with the caller, who could have resized them since
+# they were checked.
+_check_lengths(K::KLUFactorization) = _check_lengths(K.n, K.colptr, K.rowval, K.nzval)
 
 function KLUFactorization(A::SparseMatrixCSC{Tv, Ti}) where {Tv, Ti <: Integer}
     n = size(A, 1)
@@ -272,8 +293,10 @@ form accepts user-supplied row and column permutations.
 
 # Arguments
 - `K`: an unfactored `KLUFactorization` with a square sparse-matrix pattern.
-- `P`: optional row permutation using the factorization index type.
-- `Q`: optional column permutation using the factorization index type.
+- `P`: optional zero-based row permutation using the factorization index type.
+- `Q`: optional zero-based column permutation using the factorization index type.
+  Unlike `K.p` and `K.q`, which are one-based, `P` and `Q` must be permutations
+  of `0:n-1`; anything else throws an `ArgumentError`.
 
 # Keyword Arguments
 - `check = true`: throw for hard KLU errors. A numerical singularity is stored
@@ -294,6 +317,7 @@ true
 """
 function klu_analyze!(K::KLUFactorization{Tv, Ti}; check::Bool = true) where {Tv, Ti}
     _is_analyzed(K) && return K
+    _check_lengths(K)
     Sym = klu_analyze(K.n, K.colptr, K.rowval, K.common)
     if Sym === nothing && check
         kluerror(K.common)
@@ -308,6 +332,12 @@ function klu_analyze!(
         check::Bool = true
     ) where {Tv, Ti}
     _is_analyzed(K) && return K
+    _check_lengths(K)
+    # The analysis indexes with `P` and `Q` without bounds checks. Validate
+    # copies, so that the caller cannot change them after the check.
+    P, Q = copy(P), copy(Q)
+    all(x -> length(x) == K.n && isperm(x .+ one(Ti)), (P, Q)) ||
+        throw(ArgumentError("P and Q must be zero-based permutations of length $(K.n)."))
     Sym = klu_analyze(K.n, K.colptr, K.rowval, K.common; given_P = P, given_Q = Q)
     if Sym === nothing && check
         kluerror(K.common)
@@ -351,6 +381,7 @@ function klu_factor!(
         K::KLUFactorization{Tv, Ti}; check::Bool = true,
         allowsingular::Bool = false
     ) where {Tv, Ti}
+    _check_lengths(K)
     if !_is_analyzed(K) && K.common.status >= KLU_OK
         klu_analyze!(K; check)
     end
@@ -427,6 +458,7 @@ function klu!(
     ) where {Tv, Ti}
     length(nzval) != length(K.nzval) && throw(DimensionMismatch())
     _is_factored(K) || throw(ArgumentError("KLUFactorization has not been factored yet. Call `klu_factor!` first."))
+    _check_lengths(K.n, K.colptr, K.rowval, nzval)
     K.nzval = nzval
     reuse_pivots || return klu_factor!(K; check, allowsingular)
     K.common.halt_if_singular = (!allowsingular && check) ? Cint(1) : Cint(0)
