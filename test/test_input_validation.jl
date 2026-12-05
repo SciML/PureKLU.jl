@@ -15,21 +15,35 @@ using SparseArrays
     cp = A.colptr .- 1
     rv = A.rowval .- 1
 
-    @testset "klu_analyze!(K, P, Q) takes zero-based permutations" begin
-        K0 = klu(A)
-        for (P, Q) in (
-                (copy(K0.p), copy(K0.q)),        # one-based
+    @testset "klu_analyze!(K, P, Q) takes zero-based permutations (btf = $btf)" for btf in (0, 1)
+        # Distinct valid permutations. P[k] = Q[k] - 1 (mod 5) puts the nonzeros
+        # A[i, i + 1] and A[5, 1] on the diagonal of A[P .+ 1, Q .+ 1].
+        P = [1, 4, 3, 0, 2]
+        Q = [2, 0, 4, 1, 3]
+        for (Pbad, Qbad) in (
+                (P .+ 1, Q .+ 1),                # one-based
                 ([0, 1], [0, 1]),                # too short
+                ([P; 5], [Q; 5]),                # too long
                 (zeros(Int, 5), zeros(Int, 5)),  # not a permutation
-                (K0.p .- 1, zeros(Int, 5)),
+                (P, zeros(Int, 5)),              # repeated entry in Q
+                (P, [2, 0, 4, 1, -1]),           # negative entry in Q
+                ([1, 4, 3, 0, 5], Q),            # out-of-range entry in P
+                ([1, 4, 1, 0, 2], Q),            # repeated entry in P
             )
             K = PureKLU.KLUFactorization(A)
-            @test_throws ArgumentError klu_analyze!(K, P, Q)
+            K.common.btf = btf
+            @test_throws ArgumentError klu_analyze!(K, Pbad, Qbad)
         end
+        x = [1.0, -2, 3, -4, 5]
         K = PureKLU.KLUFactorization(A)
-        klu_analyze!(K, K0.p .- 1, K0.q .- 1)
+        K.common.btf = btf
+        klu_analyze!(K, P, Q)
+        if btf == 0
+            @test K.symbolic.P == P && K.symbolic.Q == Q
+        end
+        @test sort(K.symbolic.P) == 0:4 && sort(K.symbolic.Q) == 0:4
         klu_factor!(K)
-        @test A * (K \ b) ≈ b
+        @test K \ (A * x) ≈ x
     end
 
     @testset "low-level constructors check the vector lengths" begin

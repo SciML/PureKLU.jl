@@ -289,14 +289,16 @@ _is_factored(K::KLUFactorization) = getfield(K, :numeric).n != 0
 
 Run the symbolic analysis (BTF plus per-block ordering) on `K`, storing the
 result in `K.symbolic`. Subsequent factorisations reuse it. The three-argument
-form accepts user-supplied row and column permutations.
+form accepts user-supplied row and column permutations. On an already analyzed
+factorization, either form returns `K` immediately.
 
 # Arguments
 - `K`: an unfactored `KLUFactorization` with a square sparse-matrix pattern.
 - `P`: optional zero-based row permutation using the factorization index type.
 - `Q`: optional zero-based column permutation using the factorization index type.
-  Unlike `K.p` and `K.q`, which are one-based, `P` and `Q` must be permutations
-  of `0:n-1`; anything else throws an `ArgumentError`.
+  Unlike `K.p` and `K.q`, which are one-based, `P` and `Q` must each be a
+  permutation of `0:n-1` for a fresh factorization. Invalid permutations throw
+  an `ArgumentError`.
 
 # Keyword Arguments
 - `check = true`: throw for hard KLU errors. A numerical singularity is stored
@@ -333,11 +335,9 @@ function klu_analyze!(
     ) where {Tv, Ti}
     _is_analyzed(K) && return K
     _check_lengths(K)
-    # The analysis indexes with `P` and `Q` without bounds checks. Validate
-    # copies, so that the caller cannot change them after the check.
-    P, Q = copy(P), copy(Q)
-    all(x -> length(x) == K.n && isperm(x .+ one(Ti)), (P, Q)) ||
-        throw(ArgumentError("P and Q must be zero-based permutations of length $(K.n)."))
+    # The entries are checked by `_analyze_given` as it copies them into the
+    # symbolic object, whose copies the analysis then indexes with.
+    length(P) == length(Q) == K.n || _throw_given_perm_error(K.n)
     Sym = klu_analyze(K.n, K.colptr, K.rowval, K.common; given_P = P, given_Q = Q)
     if Sym === nothing && check
         kluerror(K.common)
