@@ -44,8 +44,9 @@ function _klu_solve_impl!(
     size(B, 1) == n || throw(DimensionMismatch())
     nrhs = size(B, 2)
 
-    # Keep small, generic and vector solves on the original scalar path.
-    if Tv <: Union{Float32, Float64} && B isa StridedMatrix{Tv} && nrhs >= _RHS_MIN_COLUMNS
+    # Isolated singleton blocks have no sparse updates to amortize tile transfers.
+    if Tv <: Union{Float32, Float64} && B isa StridedMatrix{Tv} &&
+            nrhs >= _RHS_MIN_COLUMNS && !(Sym.nblocks == Sym.n && iszero(Num.nzoff))
         width = min(_RHS_TILE_WIDTH, nrhs)
         if size(Num.Xrhs, 2) != n || size(Num.Xrhs, 1) < width
             Num.Xrhs = Matrix{Tv}(undef, width, n)

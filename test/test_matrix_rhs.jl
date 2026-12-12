@@ -73,6 +73,35 @@ end
     end
 end
 
+@testset "Singleton blocks with and without RHS tiling" begin
+    rng = MersenneTwister(716)
+    d = [2.0, -3.0, 5.0, 7.0]
+    A = spdiagm(0 => d)
+    K = klu(A)
+    @test K.nblocks == length(d)
+    @test iszero(K.nzoff)
+    scratch = K.numeric.Xrhs
+    for nrhs in (7, 8, 64, 65)
+        B = randn(rng, length(d), nrhs)
+        X = copy(B)
+        @test solve!(K, X) === X
+        @test X == column_solve!(K, copy(B))
+        @test A * X ≈ B
+        @test K.numeric.Xrhs === scratch && isempty(scratch)
+    end
+
+    # Singleton blocks can still have off-block updates.
+    U = spdiagm(0 => d, 1 => [1.0, -2.0, 3.0])
+    F = klu(U)
+    @test F.nblocks == length(d)
+    @test F.nzoff == 3
+    B = randn(rng, length(d), 65)
+    X = solve!(F, copy(B))
+    @test size(F.numeric.Xrhs) == (64, length(d))
+    @test X == column_solve!(F, copy(B))
+    @test U * X ≈ B
+end
+
 @testset "Matrix RHS fallbacks and singular status" begin
     for Tv in (BigFloat, ComplexF64)
         A = sparse(Tv[4 1; 2 3])
