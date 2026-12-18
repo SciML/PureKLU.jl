@@ -45,7 +45,8 @@ then for each diagonal block applies AMD/COLAMD or, for blocks of size
 ≤3, natural ordering. Returns the full symbolic factorization.
 
 When `given_P` and `given_Q` are supplied, BTF is skipped and the given
-permutations are used directly (mirrors `klu_analyze_given`).
+permutations are used directly (mirrors `klu_analyze_given`). They must be
+zero-based permutations of `0:n-1`; anything else throws an `ArgumentError`.
 """
 function klu_analyze(
         n::Integer, Ap::Vector{Ti}, Ai::Vector{Ti},
@@ -187,14 +188,23 @@ function _analyze_given(
     do_btf = common.btf != 0
     Sym.do_btf = do_btf ? Ti(1) : Ti(0)
 
+    # Copy the user permutations into Sym.Q and Sym.P, checking them as they are
+    # copied. Everything below indexes with these copies, never with Q_in or P_in.
+    if P_in !== nothing || Q_in !== nothing
+        seen = falses(n)
+        if Q_in !== nothing
+            _copy_given_perm!(Sym.Q, Q_in, seen) || _throw_given_perm_error(n)
+            fill!(seen, false)
+        end
+        if P_in !== nothing
+            _copy_given_perm!(Sym.P, P_in, seen) || _throw_given_perm_error(n)
+        end
+    end
+
     # Q = Quser or identity (in 0-based)
     if Q_in === nothing
         @inbounds for k in 1:n
             Sym.Q[k] = Ti(k - 1)
-        end
-    else
-        @inbounds for k in 1:n
-            Sym.Q[k] = Q_in[k]
         end
     end
 
@@ -207,29 +217,30 @@ function _analyze_given(
         Pinv = Vector{Ti}(undef, n)
         if P_in !== nothing
             @inbounds for k in 1:n
-                Pinv[Int(P_in[k]) + 1] = Ti(k - 1)
+                Pinv[Int(Sym.P[k]) + 1] = Ti(k - 1)
             end
             Bi = Vector{Ti}(undef, max(nz, 1))
             @inbounds for p in 1:nz
                 Bi[p] = Pinv[Int(Ai[p]) + 1]
             end
+            # strongcomp writes the BTF row order here, so that Sym.P keeps Puser
+            # for the composition below.
+            Pbtf = Vector{Ti}(undef, n)
         else
             Bi = Ai
+            Pbtf = Sym.P
         end
 
         Work = Vector{Ti}(undef, 4n)
-        # strongcomp modifies Q in place and writes Sym.P, Sym.R
-        nblocks = BTF.strongcomp!(n, Ap, Bi, Sym.Q, Sym.P, Sym.R, Work)
+        # strongcomp modifies Q in place and writes Pbtf, Sym.R
+        nblocks = BTF.strongcomp!(n, Ap, Bi, Sym.Q, Pbtf, Sym.R, Work)
 
         # P = P_btf * Puser
         if P_in !== nothing
-            Wk = Vector{Ti}(undef, n)
             @inbounds for k in 1:n
-                Wk[k] = P_in[Int(Sym.P[k]) + 1]
+                Pbtf[k] = Sym.P[Int(Pbtf[k]) + 1]
             end
-            @inbounds for k in 1:n
-                Sym.P[k] = Wk[k]
-            end
+            Sym.P = Pbtf
         end
 
         # Pinv = inverse of Sym.P
@@ -261,10 +272,6 @@ function _analyze_given(
             @inbounds for k in 1:n
                 Sym.P[k] = Ti(k - 1)
             end
-        else
-            @inbounds for k in 1:n
-                Sym.P[k] = P_in[k]
-            end
         end
         maxblock = n
         nblocks = 1
@@ -279,6 +286,24 @@ function _analyze_given(
     Sym.est_flops = EMPTY_FLOAT
     return Sym
 end
+
+# Copy the 0-based permutation `src` into `dst`, returning `false` unless it is a
+# permutation of `0:n-1` with `n = length(dst)`. `seen` holds `n` bits, all
+# `false` on entry. Each entry is read once, so the copy is what was checked.
+function _copy_given_perm!(dst::Vector{Ti}, src::Vector{Ti}, seen::BitVector) where {Ti}
+    n = length(dst)
+    length(src) == n || return false
+    @inbounds for k in 1:n
+        i = src[k]
+        (0 <= i < n && !seen[Int(i) + 1]) || return false
+        seen[Int(i) + 1] = true
+        dst[k] = i
+    end
+    return true
+end
+
+@noinline _throw_given_perm_error(n) =
+    throw(ArgumentError("P and Q must be zero-based permutations of length $n."))
 
 function _analyze_worker!(
         Sym::KLUSymbolic{Ti}, n::Int,

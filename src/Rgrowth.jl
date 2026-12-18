@@ -36,6 +36,7 @@ true
 """
 function rgrowth(K::KLUFactorization{Tv, Ti, Tr}) where {Tv, Ti, Tr}
     _is_factored(K) || throw(ArgumentError("KLUFactorization has not been factored yet. Call `klu_factor!` first."))
+    _check_lengths(K)
     Sym = getfield(K, :symbolic)
     Num = getfield(K, :numeric)
     Ap, Ai, Ax = getfield(K, :colptr), getfield(K, :rowval), getfield(K, :nzval)

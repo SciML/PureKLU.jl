@@ -106,3 +106,30 @@ end
         @test (@allocated klu!(K, nz)) == 0
     end
 end
+
+@testset "klu_analyze! with supplied P and Q allocates only the symbolic object" begin
+    # The supplied permutations are checked as they are copied into the
+    # symbolic object, using one bitset, so analysis without BTF allocates
+    # only the symbolic arrays, that bitset and a fixed overhead.
+    n = 10_000
+    A = spdiagm(-1 => -ones(n - 1), 0 => fill(4.0, n), 1 => -ones(n - 1))
+    P = collect((n - 1):-1:0)
+    Q = collect((n - 1):-1:0)
+    function fresh_factorization(A)
+        K = PureKLU.KLUFactorization(A)
+        K.common.btf = 0
+        return K
+    end
+    klu_analyze!(fresh_factorization(A), P, Q)  # warm up
+    K = fresh_factorization(A)
+    bytes = @allocated klu_analyze!(K, P, Q)
+    S = K.symbolic
+    # `@allocated` includes the allocator's rounding, which differs between
+    # platforms (329,504 bytes here on macOS arm64, 321,920 on Linux), so
+    # compare with allocating the same arrays and bitset directly.
+    same_arrays(S, n) = (similar(S.Lnz), similar(S.P), similar(S.Q), similar(S.R), falses(n))
+    same_arrays(S, n)  # warm up
+    ref_bytes = @allocated same_arrays(S, n)
+    @test bytes <= ref_bytes + 1024
+    @test S.P == P && S.Q == Q
+end
