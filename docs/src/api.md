@@ -67,3 +67,45 @@ refactorization, as described in the [KLU user guide](https://github.com/DrTimot
 redo the factorization with `klu_factor!` only when the growth it reports says
 the old pivots have gone unstable. That keeps the cheap refactorization on the
 common path and pays for new pivots only when they are needed.
+
+
+## Paired Schur elimination
+
+For a sparse matrix with diagonal leading blocks, a Schur factorization
+eliminates the local variables first. The retained variables can couple
+across a mesh, and the same permutation can be applied to rows and columns.
+
+```jldoctest
+julia> using PureKLU, LinearAlgebra, SparseArrays
+
+julia> D = sparse(1.0I, 4, 4); C = D[:, [2, 3, 4, 1]];
+
+julia> A = [2D D; C (3D + C)]; F = PureKLU.SchurKLU(A);
+
+julia> A * (F \ ones(8)) ≈ ones(8)
+true
+
+julia> nonzeros(A) .*= 2; klu!(F, A);
+
+julia> issuccess(F) && A * (F \ ones(8)) ≈ ones(8)
+true
+```
+
+The matrix constructor and `klu!` check the stored pattern and use full
+KLU if a local pivot vanishes, an entire reduced row or column is lost
+to cancellation, or factor growth remains excessive after choosing fresh
+pivots. Full fallback uses strict partial pivoting. The plan constructor
+reserves the reduced factor storage before the first numeric update.
+Check `issuccess` before solving. When the stored pattern changes,
+construct a new factorization. The lower-level plan API lets a caller
+supply its own fallback or solve the reduced system by another method.
+Use vectors or matrices with the factor's element type for in-place solves.
+Use ordinary `klu` for mixed complex or ForwardDiff right-hand sides.
+
+```@docs
+PureKLU.SchurKLU
+PureKLU.SchurPlan
+PureKLU.schur_plan
+PureKLU.schur_factor!
+PureKLU.schur_ldiv!
+```

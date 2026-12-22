@@ -32,7 +32,7 @@ export klu_factor!, klu_refactor!, klu_analyze!, solve!
 # own `rgrowth` unexported.
 # `public` requires Julia >= 1.11; on the 1.10 LTS this is a no-op.
 @static if VERSION >= v"1.11"
-    include_string(@__MODULE__, "public KLUFactorization, rgrowth")
+    include_string(@__MODULE__, "public KLUFactorization, rgrowth, SchurPlan, SchurKLU, schur_plan, schur_factor!, schur_ldiv!")
 end
 
 include("Common.jl")
@@ -521,7 +521,7 @@ julia > klu_refactor!(F, [4.0, 6.0]) === F
 true
 ```
 """
-klu_refactor!(args...; kwargs...) = klu!(args...; kwargs...)
+klu_refactor!(K, vals; kwargs...) = klu!(K, vals; kwargs...)
 
 # The `use_fma` kwarg accepts either a `Bool` or a `Val{true}/Val{false}`.
 # Both are normalised to a `Val` internally (via `_as_val`) and stored on
@@ -960,6 +960,7 @@ end
 # Included here rather than beside the other `include`s: it dispatches on
 # `KLUFactorization`, which is defined above.
 include("Rgrowth.jl")
+include("Schur.jl")
 
 # Precompile the four BLAS eltypes (Float64, Float32, ComplexF64, ComplexF32)
 # crossed with the standard index types (Int32, Int64). Generic Real / Complex
