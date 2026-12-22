@@ -101,6 +101,8 @@ diagonal block `P` and factoring `S - R * inv(P) * Q`. Use `F \\ b`,
 to refresh the same stored pattern. It checks both index arrays against a
 snapshot, retries unsafe pivots and falls back to full KLU on unsafe
 elimination. An unsupported pattern throws `ArgumentError`.
+Use the factor's element type for in-place solves. Use ordinary `klu` for
+mixed complex or ForwardDiff right-hand sides.
 
 The plan constructor allocates an unfactored workspace for use with
 [`PureKLU.schur_factor!`](@ref). The `plan` field is shared. Each workspace
@@ -118,25 +120,25 @@ mutable struct SchurKLU{T} <: LinearAlgebra.Factorization{T}
     rowscale::Vector{Float64}
     rowmax::Vector{Float64}
     repivot::Float64
+    fully_preallocated::Union{Nothing, Bool}
     mode::Symbol
 end
 
 function SchurKLU(
         L::SchurPlan, ::Type{T}; scale::Integer = 2, tol::Float64 = 0.001,
         fully_preallocated::Union{Nothing, Bool} = nothing, repivot = eps(Float64)^(3 / 4)
-    ) where {T <: Union{Float64, ComplexF64}}
+    ) where {T <: KLUTypes}
     0 <= repivot < 1 || throw(ArgumentError("repivot must be in [0, 1)"))
     n = length(L.kept)
     A = SparseMatrixCSC(n, n, L.colptr, L.rowval, zeros(T, length(L.rowval)))
     K = klu(A; full_factor = false, scale, tol, fully_preallocated)
-    setfield!(K, :numeric, _alloc_numeric(T, getfield(K, :symbolic), K.common, K.colptr))
     return SchurKLU{T}(
         L, K, nothing, zeros(T, n), zeros(T, n), similar(A.nzval),
-        zeros(T, n), zeros(n), zeros(n), repivot, :empty
+        zeros(T, n), zeros(n), zeros(n), repivot, fully_preallocated, :empty
     )
 end
 
-function SchurKLU(A::SparseMatrixCSC{T}; kwargs...) where {T <: Union{Float64, ComplexF64}}
+function SchurKLU(A::SparseMatrixCSC{T}; kwargs...) where {T <: KLUTypes}
     L = schur_plan(A)
     isnothing(L) && throw(ArgumentError("the matrix does not have a paired Schur pattern"))
     return klu!(SchurKLU(L, T; kwargs...), A)
@@ -144,7 +146,7 @@ end
 
 size(F::SchurKLU) = (length(F.plan.inputptr) - 1, length(F.plan.inputptr) - 1)
 function size(F::SchurKLU, d::Integer)
-    d > 0 || throw(ArgumentError("invalid dimension $d"))
+    d > 0 || throw(ArgumentError(lazy"invalid dimension $d"))
     return d <= 2 ? size(F)[d] : 1
 end
 LinearAlgebra.issuccess(F::SchurKLU) = F.mode === :reduced || (F.mode === :full && LinearAlgebra.issuccess(F.full))
@@ -153,11 +155,21 @@ function _schur_healthy(F, growth)
     K = F.lu
     LinearAlgebra.issuccess(K) || return false
     lo, hi = Inf, 0.0
-    @inbounds for d in getfield(K, :numeric).Udiag
+    num = getfield(K, :numeric)
+    @inbounds for d in num.Udiag
         a = abs(d)
         lo, hi = min(lo, a), max(hi, a)
     end
-    return lo > F.repivot * hi && rgrowth(K) > growth * cbrt(eps(Float64))
+    lo > F.repivot * hi || return false
+    # A reused pivot order can leave U small while forward substitution
+    # amplifies errors. The unused capacity of each L block is uninitialized.
+    maxL = 1.0
+    for block in num.LUbx
+        @inbounds @simd for i in 1:block.Li_used
+            maxL = max(maxL, abs(block.Lx[i]))
+        end
+    end
+    return isfinite(maxL) && rgrowth(K) > growth * maxL * cbrt(eps(Float64))
 end
 
 """
@@ -251,7 +263,10 @@ function klu!(F::SchurKLU{T}, A::SparseMatrixCSC{T}; reuse_pivots::Bool = true) 
     if !schur_factor!(F, A.nzval; reuse_pivots)
         if isnothing(F.full)
             M = SparseMatrixCSC(size(A)..., L.inputptr, L.inputrow, A.nzval)
-            F.full = klu(M; scale = F.lu.common.scale, tol = F.lu.common.tol, allowsingular = true)
+            F.full = klu(
+                M; scale = F.lu.common.scale, tol = F.lu.common.tol,
+                fully_preallocated = F.fully_preallocated, allowsingular = true
+            )
         else
             klu!(F.full, A.nzval; reuse_pivots = false, allowsingular = true)
         end

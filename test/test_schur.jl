@@ -13,6 +13,7 @@ using LinearAlgebra, PureKLU, Random, SparseArrays, Test
         F = PureKLU.SchurKLU(W)
         @test size(F) == size(W)
         @test size(F, 2) == 2n
+        @test_throws ArgumentError size(F, 0)
         @test F.mode === :reduced && issuccess(F)
         @test length(F.plan.kept) == n
         @test F.plan.inputrow !== W.rowval
@@ -42,10 +43,14 @@ using LinearAlgebra, PureKLU, Random, SparseArrays, Test
 
     W = [2E E; (E + C) (4E + C)]
     F = PureKLU.SchurKLU(PureKLU.schur_plan(W), Float64)
+    @test_throws MethodError PureKLU.SchurKLU(F.plan, Float32)
+    @test_throws MethodError PureKLU.SchurKLU(Float32.(W))
     @test !issuccess(F)
+    @test !issuccess(F.lu)
     @test F.plan.inputrow !== W.rowval && F.plan.inputptr !== W.colptr
     @test PureKLU.schur_factor!(F, W.nzval; factor = false)
     @test !issuccess(F)
+    @test !issuccess(F.lu)
     b = randn(rng, 2n)
     @test_throws ArgumentError ldiv!(F, copy(b))
     x = PureKLU.schur_ldiv!(F, copy(b)) do v
@@ -53,15 +58,52 @@ using LinearAlgebra, PureKLU, Random, SparseArrays, Test
     end
     @test W * x ≈ b
     @test W * (klu!(F, W) \ b) ≈ b
+    @test issuccess(F.lu)
+    G = PureKLU.SchurKLU(F.plan, Float64)
+    V = 2W
+    klu!(G, V)
+    @test F.rhs !== G.rhs && nonzeros(F.lu) !== nonzeros(G.lu)
 
     # A local pivot vanishes, but the original system is invertible.
     W[1, 1] = 0.0
     klu!(F, W)
     @test F.mode === :full && issuccess(F)
     @test W * (F \ b) ≈ b
+    @test G.mode === :reduced && V * (G \ b) ≈ b
     W[1, 1] = 2.0
     klu!(F, W)
     @test F.mode === :reduced && W * (F \ b) ≈ b
+end
+
+@testset "Schur full fallback respects preallocation" begin
+    for (n, preallocate) in ((8, false), (40, true))
+        E = sparse(1.0I, n, n)
+        C = E[:, circshift(1:n, -1)]
+        W = [2E E; (E + C) (4E + C)]
+        W[1, 1] = 0.0
+        F = PureKLU.SchurKLU(W; fully_preallocated = preallocate)
+        @test F.mode === :full && F.full.common.fully_preallocated == preallocate
+        @test W * (F \ ones(2n)) ≈ ones(2n)
+    end
+end
+
+@testset "Schur reuse with large lower triangular multipliers" begin
+    n = 12
+    D = sparse(1.0I, n, n)
+    R = sparse(fill(1 / 16, n, n))
+    H = diagm(1 => ones(n - 1))
+    H[1, 1] = H[2, 2] = 2.0^(-30)
+    H[3:n, 1] = 64.0 .^ ((3:n) .- n)
+    A0 = [(R + D) R; D D]
+    A = [sparse(R + H) R; D D]
+    b = sin.(1.0:2n)
+    F = PureKLU.SchurKLU(A0)
+    klu!(F, A)
+    @test issuccess(F)
+    @test norm(A * (F \ b) - b) / norm(b) < 1.0e-10
+    klu!(F, A0)
+    @test PureKLU.schur_factor!(F, nonzeros(A))
+    @test A * (F \ [b 2b]) ≈ [b 2b]
 end
 
 @testset "Schur pivot growth and lost rows" begin

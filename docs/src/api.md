@@ -97,6 +97,8 @@ to cancellation, or factor growth remains excessive after choosing fresh
 pivots. Check `issuccess` before solving. When the stored pattern changes,
 construct a new factorization. The lower-level plan API lets a caller
 supply its own fallback or solve the reduced system by another method.
+Use vectors or matrices with the factor's element type for in-place solves.
+Use ordinary `klu` for mixed complex or ForwardDiff right-hand sides.
 
 ```@docs
 PureKLU.SchurKLU
