@@ -59,6 +59,7 @@ using LinearAlgebra, PureKLU, Random, SparseArrays, Test
     @test W * x ≈ b
     @test W * (klu!(F, W) \ b) ≈ b
     @test issuccess(F.lu)
+    @test getfield(F.lu, :numeric) === F.storage
     G = PureKLU.SchurKLU(F.plan, Float64)
     V = 2W
     klu!(G, V)
@@ -73,6 +74,15 @@ using LinearAlgebra, PureKLU, Random, SparseArrays, Test
     W[1, 1] = 2.0
     klu!(F, W)
     @test F.mode === :reduced && W * (F \ b) ≈ b
+
+    # A failed direct refresh must not expose stale or partly updated factors.
+    V = copy(W)
+    V[1, 1], V[2, 2] = 3.0, 0.0
+    @test !PureKLU.schur_factor!(F, nonzeros(V))
+    @test !issuccess(F)
+    @test_throws ArgumentError ldiv!(F, copy(b))
+    @test_throws ArgumentError PureKLU.schur_ldiv!(identity, F, copy(b))
+    @test W * (klu!(F, W) \ b) ≈ b
 end
 
 @testset "Schur full fallback respects preallocation" begin
@@ -84,6 +94,24 @@ end
         F = PureKLU.SchurKLU(W; fully_preallocated = preallocate)
         @test F.mode === :full && F.full.common.fully_preallocated == preallocate
         @test W * (F \ ones(2n)) ≈ ones(2n)
+    end
+end
+
+@testset "Schur fallback with large pivot growth" begin
+    n = 16
+    E = sparse(1.0I, n, n)
+    C = E[:, circshift(1:n, 1)]
+    A = 1.04I + [-E E; C (C - 2E)]
+    A[1, 1] = 0.0
+    b = sin.(1.0:2n)
+    F = PureKLU.SchurKLU(A)
+    B = copy(A)
+    nonzeros(B) .*= 2
+    for W in (A, B)
+        W === A || klu!(F, W)
+        @test F.mode === :full && issuccess(F)
+        @test norm(W * (F \ b) - b) / norm(b) < 1.0e-10
+        @test W * (F \ [b 2b]) ≈ [b 2b]
     end
 end
 

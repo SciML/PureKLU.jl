@@ -94,7 +94,9 @@ true
 The matrix constructor and `klu!` check the stored pattern and use full
 KLU if a local pivot vanishes, an entire reduced row or column is lost
 to cancellation, or factor growth remains excessive after choosing fresh
-pivots. Check `issuccess` before solving. When the stored pattern changes,
+pivots. Full fallback uses strict partial pivoting. The plan constructor
+reserves the reduced factor storage before the first numeric update.
+Check `issuccess` before solving. When the stored pattern changes,
 construct a new factorization. The lower-level plan API lets a caller
 supply its own fallback or solve the reduced system by another method.
 Use vectors or matrices with the factor's element type for in-place solves.

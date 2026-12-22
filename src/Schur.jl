@@ -99,19 +99,22 @@ Factor a paired sparse `Float64` or `ComplexF64` matrix by eliminating the
 diagonal block `P` and factoring `S - R * inv(P) * Q`. Use `F \\ b`,
 `ldiv!(F, b)` and `issuccess(F)` as for [`klu`](@ref). Call `klu!(F, A)`
 to refresh the same stored pattern. It checks both index arrays against a
-snapshot, retries unsafe pivots and falls back to full KLU on unsafe
-elimination. An unsupported pattern throws `ArgumentError`.
+snapshot, retries unsafe pivots and falls back to full KLU with strict
+partial pivoting on unsafe elimination. An unsupported pattern throws
+`ArgumentError`.
 Use the factor's element type for in-place solves. Use ordinary `klu` for
 mixed complex or ForwardDiff right-hand sides.
 
 The plan constructor allocates an unfactored workspace for use with
 [`PureKLU.schur_factor!`](@ref). The `plan` field is shared. Each workspace
-owns its numeric factors and solve scratch. Use one per concurrent solve.
+reserves its numeric storage and solve scratch at construction. Use one per
+concurrent solve. The full fallback is allocated only if needed.
 `repivot` bounds the ratio of minimum to maximum absolute U diagonal.
 """
 mutable struct SchurKLU{T} <: LinearAlgebra.Factorization{T}
     plan::SchurPlan
     lu::KLUFactorization{T, Int, Float64}
+    storage::KLUNumeric{T, Int, Float64}
     full::Union{Nothing, KLUFactorization{T, Int, Float64}}
     pinv::Vector{T}
     qscaled::Vector{T}
@@ -132,8 +135,11 @@ function SchurKLU(
     n = length(L.kept)
     A = SparseMatrixCSC(n, n, L.colptr, L.rowval, zeros(T, length(L.rowval)))
     K = klu(A; full_factor = false, scale, tol, fully_preallocated)
+    # Reserve space for the first direct shift without making an empty
+    # workspace or a callback-only workspace appear factored.
+    storage = _alloc_numeric(T, getfield(K, :symbolic), K.common, K.colptr)
     return SchurKLU{T}(
-        L, K, nothing, zeros(T, n), zeros(T, n), similar(A.nzval),
+        L, K, storage, nothing, zeros(T, n), zeros(T, n), similar(A.nzval),
         zeros(T, n), zeros(n), zeros(n), repivot, fully_preallocated, :empty
     )
 end
@@ -238,6 +244,7 @@ function schur_factor!(
     if reuse
         klu!(F.lu, reduced; allowsingular = true)
     else
+        _is_factored(F.lu) || setfield!(F.lu, :numeric, F.storage)
         klu_factor!(F.lu; allowsingular = true)
     end
     if !_schur_healthy(F, growth)
@@ -264,7 +271,7 @@ function klu!(F::SchurKLU{T}, A::SparseMatrixCSC{T}; reuse_pivots::Bool = true) 
         if isnothing(F.full)
             M = SparseMatrixCSC(size(A)..., L.inputptr, L.inputrow, A.nzval)
             F.full = klu(
-                M; scale = F.lu.common.scale, tol = F.lu.common.tol,
+                M; scale = F.lu.common.scale, tol = 1.0,
                 fully_preallocated = F.fully_preallocated, allowsingular = true
             )
         else
