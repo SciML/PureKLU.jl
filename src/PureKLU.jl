@@ -382,10 +382,12 @@ function klu_factor!(
         allowsingular::Bool = false
     ) where {Tv, Ti}
     _check_lengths(K)
-    if !_is_analyzed(K) && K.common.status >= KLU_OK
+    # `K.common.status` is not checked here: it can hold an error from an earlier
+    # call, and the analysis and the factorization each set a new status.
+    if !_is_analyzed(K)
         klu_analyze!(K; check)
     end
-    if _is_analyzed(K) && K.common.status >= KLU_OK
+    if _is_analyzed(K)
         K.common.halt_if_singular = (!allowsingular && check) ? Cint(1) : Cint(0)
         # Reuse the existing numeric struct (and its preallocated block
         # capacities + kernel workspace) when possible so subsequent
