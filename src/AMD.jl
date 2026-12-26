@@ -35,9 +35,6 @@ function amd_aat!(
     @inbounds for k in 1:n
         Len[k] = Ti(0)
     end
-    nzdiag = 0
-    nzboth = 0
-    nz = Int(Ap[n + 1])
     @inbounds for k in 0:(n - 1)
         p = Int(Ap[k + 1])
         p2 = Int(Ap[k + 2])
@@ -49,14 +46,12 @@ function amd_aat!(
                 p += 1
             elseif j == k
                 p += 1
-                nzdiag += 1
                 break
             else
                 break
             end
             pj2 = Int(Ap[j + 2])
             pj = Int(Tp[j + 1])
-            done = false
             while pj < pj2
                 i = Int(Ai[pj + 1])
                 if i < k
@@ -65,17 +60,12 @@ function amd_aat!(
                     pj += 1
                 elseif i == k
                     pj += 1
-                    nzboth += 1
-                    done = true
                     break
                 else
                     break
                 end
             end
             Tp[j + 1] = Ti(pj)
-            if done
-                # continue outer while loop
-            end
         end
         Tp[k + 1] = Ti(p)
     end
@@ -189,7 +179,6 @@ function amd_2!(
 
     pfree = pfree_in
     mindeg = 0
-    ncmpa = 0
     nel = 0
     lemax = 0
     me = EMPTY
@@ -309,7 +298,6 @@ function amd_2!(
                     nvi = Int(Nv[i + 1])
                     if nvi > 0
                         if pfree >= iwlen
-                            ncmpa += 1
                             p, pj, pfree, pme1 = _amd_gc!(
                                 n, me, e, p, pj, knt1, knt2, ln,
                                 pme1, pfree, Pe, Iw, Len
@@ -811,7 +799,6 @@ function amd_1!(
             end
             pj2 = Int(Ap[j + 2])
             pj = Int(Tp[j + 1])
-            done = false
             while pj < pj2
                 i = Int(Ai[pj + 1])
                 if i < k
@@ -822,15 +809,12 @@ function amd_1!(
                     pj += 1
                 elseif i == k
                     pj += 1
-                    done = true
                     break
                 else
                     break
                 end
             end
             Tp[j + 1] = Ti(pj)
-            if done
-            end
         end
         Tp[k + 1] = Ti(p)
     end
