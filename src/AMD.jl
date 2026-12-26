@@ -872,9 +872,6 @@ function amd_order!(
         aggressive::Bool = AMD_DEFAULT_AGGRESSIVE != 0
     ) where {Ti <: Integer}
     n <= 0 && return (AMD_INVALID, 0.0)
-    if n == 0
-        return (AMD_OK, 0.0)
-    end
 
     nz = Int(Ap[n + 1])
     if nz < 0
