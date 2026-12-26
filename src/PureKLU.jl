@@ -609,11 +609,14 @@ the corresponding adjoint and transpose systems.
   status on the factorization.
 
 # Workspace
-Real `Float32`/`Float64` matrix solves with at least eight RHS lazily allocate
-`n * min(64, nrhs)` elements of scratch unless all BTF blocks are singletons
-with no off-block entries. The workspace grows for wider solves
-(up to 64 columns), is retained across solves and refactorizations, and is reused
-without allocation while its capacity suffices. Smaller RHS do not shrink it.
+Non-transposed solves with a `Float32` or `Float64` factor and a strided matrix
+RHS with at least eight columns lazily allocate `n * min(64, nrhs)` elements of
+scratch when the factorization has at least `cld(n, 2)` off-diagonal L, U, and
+off-block entries in total; sparser factorizations stay on the vector-workspace
+path. The workspace grows for wider solves (up to 64 columns), is retained
+across solves and refactorizations, and is reused without allocation while its
+capacity suffices. Smaller RHS do not shrink it. Transpose and adjoint solves
+use the vector workspace.
 
 # Returns
 - The same array `B` after replacement by the solution.

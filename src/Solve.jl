@@ -7,6 +7,7 @@
 const _RHS_MIN_COLUMNS = 8
 const _RHS_TILE_WIDTH = 64
 const _RHS_TRANSFER_WIDTH = 16
+const _RHS_MAX_ROWS_PER_UPDATE = 2
 
 """
     klu_solve!(Sym, Num, B, common; conj_solve=false) -> B
@@ -44,9 +45,11 @@ function _klu_solve_impl!(
     size(B, 1) == n || throw(DimensionMismatch())
     nrhs = size(B, 2)
 
-    # Isolated singleton blocks have no sparse updates to amortize tile transfers.
+    # Skip tiling when sparse updates per row cannot amortize tile transfers.
+    nupdates = (Int(Num.lnz) - n) + (Int(Num.unz) - n) + Int(Num.nzoff)
     if Tv <: Union{Float32, Float64} && B isa StridedMatrix{Tv} &&
-            nrhs >= _RHS_MIN_COLUMNS && !(Sym.nblocks == Sym.n && iszero(Num.nzoff))
+            nrhs >= _RHS_MIN_COLUMNS && n > 0 &&
+            nupdates >= cld(n, _RHS_MAX_ROWS_PER_UPDATE)
         width = min(_RHS_TILE_WIDTH, nrhs)
         if size(Num.Xrhs, 2) != n || size(Num.Xrhs, 1) < width
             Num.Xrhs = Matrix{Tv}(undef, width, n)

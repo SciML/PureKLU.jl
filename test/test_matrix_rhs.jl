@@ -100,6 +100,33 @@ end
     @test size(F.numeric.Xrhs) == (64, length(d))
     @test X == column_solve!(F, copy(B))
     @test U * X ≈ B
+
+    # Negligible coupling on large singleton-dominated factors stays scalar.
+    first_solve_allocs(K, X) = @allocated solve!(K, X)
+    n_large = 4096
+    A_off = spdiagm(0 => fill(4.0, n_large))
+    A_off[1, 2] = -1.0
+    A_mix = spdiagm(0 => fill(4.0, n_large))
+    A_mix[1, 2] = -1.0
+    A_mix[2, 1] = -1.0
+    # Warm up compilation before measuring first-use solve allocations.
+    B_large = randn(rng, n_large, 64)
+    first_solve_allocs(klu(spdiagm(0 => fill(4.0, 8))), randn(rng, 8, 64))
+    for (A_sparse, exp_nblocks, exp_nzoff) in (
+            (A_off, n_large, 1),
+            (A_mix, n_large - 1, 0),
+        )
+        K_sparse = klu(A_sparse)
+        @test K_sparse.nblocks == exp_nblocks
+        @test K_sparse.nzoff == exp_nzoff
+        scratch_sparse = K_sparse.numeric.Xrhs
+        @test isempty(scratch_sparse)
+        X_sparse = copy(B_large)
+        @test first_solve_allocs(K_sparse, X_sparse) == 0
+        @test K_sparse.numeric.Xrhs === scratch_sparse && isempty(scratch_sparse)
+        @test X_sparse == column_solve!(K_sparse, copy(B_large))
+        @test A_sparse * X_sparse ≈ B_large
+    end
 end
 
 @testset "Matrix RHS fallbacks and singular status" begin
