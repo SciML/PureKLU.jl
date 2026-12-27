@@ -587,7 +587,6 @@ end
 # ---------- LU kernel ------------------------------------------------------
 
 @inline _kflip(k::Integer) = -k - 2
-@inline _kunflip(k::Integer) = k < -1 ? _kflip(k) : k
 
 # DFS for the symbolic Lsolve; ports klu_kernel.c::dfs.  Writes new L row
 # indices for column k into `block_Li` at offsets `Lip[k+1]+1 .. Lip[k+1]+l_length`.
