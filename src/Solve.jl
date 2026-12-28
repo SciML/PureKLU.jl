@@ -49,7 +49,8 @@ function _klu_solve_impl!(
     nupdates = (Int(Num.lnz) - n) + (Int(Num.unz) - n) + Int(Num.nzoff)
     if Tv <: Union{Float32, Float64} && B isa StridedMatrix{Tv} &&
             nrhs >= _RHS_MIN_COLUMNS && n > 0 &&
-            nupdates >= cld(n, _RHS_MAX_ROWS_PER_UPDATE)
+            nupdates >= cld(n, _RHS_MAX_ROWS_PER_UPDATE) &&
+            n - Int(Sym.nblocks) + Int(Num.nzoff) >= cld(n, _RHS_MAX_ROWS_PER_UPDATE)
         width = min(_RHS_TILE_WIDTH, nrhs)
         if size(Num.Xrhs, 2) != n || size(Num.Xrhs, 1) < width
             Num.Xrhs = Matrix{Tv}(undef, width, n)

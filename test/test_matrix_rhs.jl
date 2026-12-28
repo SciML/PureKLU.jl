@@ -127,6 +127,18 @@ end
         @test X_sparse == column_solve!(K_sparse, copy(B_large))
         @test A_sparse * X_sparse ≈ B_large
     end
+
+    dense_size = 46
+    A_dense = spdiagm(0 => fill(100.0, n_large))
+    A_dense[1:dense_size, 1:dense_size] = fill(1.0, dense_size, dense_size) + 99.0I
+    K_dense = klu(A_dense)
+    @test K_dense.nblocks == n_large - dense_size + 1
+    @test (K_dense.numeric.lnz - n_large) + (K_dense.numeric.unz - n_large) >= cld(n_large, 2)
+    X_dense = copy(B_large)
+    @test first_solve_allocs(K_dense, X_dense) == 0
+    @test isempty(K_dense.numeric.Xrhs)
+    @test X_dense == column_solve!(K_dense, copy(B_large))
+    @test A_dense * X_dense ≈ B_large
 end
 
 @testset "Matrix RHS fallbacks and singular status" begin
