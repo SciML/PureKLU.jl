@@ -640,6 +640,17 @@ the corresponding adjoint and transpose systems.
 - `check = true`: throw for hard KLU errors. Numerical singularity remains a
   status on the factorization.
 
+# Workspace
+Non-transposed solves with a `Float32` or `Float64` factor and a strided matrix
+RHS with at least eight columns lazily allocate `n * min(64, nrhs)` elements of
+scratch when both the total off-diagonal L, U, and off-block entries and the
+sum of `n - nblocks` and off-block entries are at least `cld(n, 2)`; other
+factorizations stay on the vector-workspace path. The workspace grows for wider
+solves (up to 64 columns), is retained across solves and refactorizations, and
+is reused without allocation while its
+capacity suffices. Smaller RHS do not shrink it. Transpose and adjoint solves
+use the vector workspace.
+
 # Returns
 - The same array `B` after replacement by the solution.
 
