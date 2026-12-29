@@ -115,7 +115,9 @@ function _order_and_analyze(
     Sym = _allocate_symbolic(Ti(n), Ap, Ai, common)
     Sym === nothing && return nothing
 
-    if common.ordering ∉ (0, 1, 3)
+    # Ordering 3 needs a user ordering function, which PureKLU does not have, so
+    # reject it here rather than partway through the analysis.
+    if common.ordering ∉ (0, 1)
         common.status = KLU_INVALID
         return nothing
     end
@@ -170,7 +172,8 @@ function _order_and_analyze(
     end
 
     _analyze_worker!(Sym, Int(n), Ap, Ai, Pbtf, Qbtf, Int(common.ordering), common, Work)
-    return Sym
+    # As in SuiteSparse, a failed analysis returns no symbolic object.
+    return common.status < KLU_OK ? nothing : Sym
 end
 
 function _analyze_given(
